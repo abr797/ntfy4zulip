@@ -85,17 +85,61 @@ class PollerTests(unittest.IsolatedAsyncioTestCase):
             folder_priorities=folder_priorities,
         )
 
-    async def test_scan_sends_one_push_per_candidate_without_browser_click(self):
+    async def test_scan_sends_one_push_per_candidate_with_message_click(self):
         ntfy = FakeNtfy()
         poller = self.make_poller(FakeDatabase([channel_candidate()]), ntfy)
         sent, failed = await poller.scan_once()
         self.assertEqual((sent, failed), (1, 0))
         self.assertEqual(len(ntfy.calls), 1)
-        self.assertNotIn("click", ntfy.calls[0])
+        self.assertEqual(
+            ntfy.calls[0]["click"],
+            "https://chat.example/#narrow/channel/3-dev/topic/backend/near/100",
+        )
+        self.assertEqual(ntfy.calls[0]["title"], "Zulip · #dev · backend")
+        self.assertEqual(ntfy.calls[0]["message"], "**Alice:** hello")
         self.assertEqual(ntfy.calls[0]["source"], "poller")
         self.assertEqual(ntfy.calls[0]["message_id"], 100)
         self.assertEqual(ntfy.calls[0]["user_id"], 2)
         self.assertEqual(ntfy.calls[0]["priority"], 2)
+
+    async def test_click_preserves_unicode_topic_and_dm_participant_ids(self):
+        ntfy = FakeNtfy()
+        cases = [
+            channel_candidate(message_id=101, stream_name="dev ops", topic_name="ü / %()."),
+            channel_candidate(message_id=102, is_channel_message=False, dm_user_ids=(2, 1)),
+            channel_candidate(message_id=103, is_channel_message=False, dm_user_ids=(3, 1, 2)),
+        ]
+        poller = self.make_poller(FakeDatabase(cases), ntfy)
+        self.assertEqual(await poller.scan_once(), (3, 0))
+        self.assertEqual(
+            [call["click"] for call in ntfy.calls],
+            [
+                "https://chat.example/#narrow/channel/3-dev-ops/topic/.C3.BC.20.2F.20.25.28.29.2E/near/101",
+                "https://chat.example/#narrow/dm/1,2/near/102",
+                "https://chat.example/#narrow/dm/1,2,3-group/near/103",
+            ],
+        )
+        self.assertEqual([call["priority"] for call in ntfy.calls], [2, 4, 3])
+
+    async def test_invalid_link_metadata_preserves_push_without_click(self):
+        ntfy = FakeNtfy()
+        cases = [
+            channel_candidate(message_id=201, stream_id=None),
+            channel_candidate(message_id=202, stream_id=-3),
+            channel_candidate(message_id=203, is_channel_message=False, dm_user_ids=()),
+            channel_candidate(message_id=204, is_channel_message=False, dm_user_ids=(2,)),
+            channel_candidate(message_id=205, is_channel_message=False, dm_user_ids=(1, 3)),
+            channel_candidate(message_id=206, is_channel_message=False, dm_user_ids=(1, 2, -3)),
+            channel_candidate(message_id=0),
+        ]
+        database = FakeDatabase(cases)
+        poller = self.make_poller(database, ntfy)
+        with self.assertLogs("ntfy4zulip.poller", level="WARNING") as captured:
+            self.assertEqual(await poller.scan_once(), (len(cases), 0))
+        self.assertTrue(all(call["click"] is None for call in ntfy.calls))
+        self.assertEqual(len(database.recheck_calls[0]), len(cases))
+        self.assertEqual(len(captured.output), len(cases))
+        self.assertNotIn("https://", "\n".join(captured.output))
 
     async def test_global_folder_priority_applies_to_every_recipient(self):
         ntfy = FakeNtfy()

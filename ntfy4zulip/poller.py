@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timezone
 
 from .database import ZulipDatabase
+from .links import candidate_message_url
 from .messages import notification_text
 from .models import NotificationCandidate
 from .ntfy import NtfyClient
@@ -81,7 +82,7 @@ class NotificationPoller:
         logger.info("notification scan found %d unread candidates", len(candidates))
 
         seen: set[tuple[int, int]] = set()
-        prepared: list[tuple[tuple[int, int], str, str, str, int]] = []
+        prepared: list[tuple[tuple[int, int], str, str, str, int, str | None]] = []
         build_failures = 0
 
         for candidate in candidates:
@@ -108,7 +109,17 @@ class NotificationPoller:
                 )
                 continue
 
-            prepared.append((key, topic, title, message, priority))
+            try:
+                click = candidate_message_url(self.zulip_site, candidate)
+            except ValueError:
+                # A missing/invalid link must not suppress an otherwise valid push.
+                logger.warning(
+                    "notification click omitted: message=%s user=%s",
+                    *key,
+                )
+                click = None
+
+            prepared.append((key, topic, title, message, priority, click))
 
         if not prepared:
             if build_failures:
@@ -122,12 +133,12 @@ class NotificationPoller:
         # Failure is fatal for this scan: never send with unverified read state.
         still_unread = await asyncio.to_thread(
             self.database.recheck_unread,
-            [key for key, _, _, _, _ in prepared],
+            [key for key, _, _, _, _, _ in prepared],
         )
 
         tasks: list[asyncio.Task[bool]] = []
         skipped_not_unread = 0
-        for key, topic, title, message, priority in prepared:
+        for key, topic, title, message, priority, click in prepared:
             if key not in still_unread:
                 skipped_not_unread += 1
                 logger.info(
@@ -142,6 +153,7 @@ class NotificationPoller:
                         topic=topic,
                         title=title,
                         message=message,
+                        click=click,
                         priority=priority,
                         source="poller",
                         message_id=key[0],

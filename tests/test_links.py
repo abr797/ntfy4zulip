@@ -25,6 +25,26 @@ def candidate(**overrides):
 
 
 class LinkTests(unittest.TestCase):
+    def test_no_link_to_insecure_or_malformed_site(self):
+        for site in (
+            "http://chat.example",
+            "https://",
+            "https://chat.example:99999",
+            "https://user:secret@chat.example",
+            "https://chat.example/?q=1",
+            "https://chat.example/#fragment",
+            "https://chat.example?",
+            "https://chat.example#",
+            "https://chat.example/other",
+            "https://chat.example%2F",
+            "https://chat.example\x00",
+            "https://chat.example\x7f",
+            "https://chat.example|other",
+            "https://chat.example\\@evil.example",
+        ):
+            with self.subTest(site=site), self.assertRaises(ValueError):
+                candidate_message_url(site, candidate())
+
     def test_hash_encoding_matches_documented_narrow_format(self):
         self.assertEqual(encode_hash_component("normal topic"), "normal.20topic")
         self.assertEqual(encode_hash_component("a.b"), "a.2Eb")

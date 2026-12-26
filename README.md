@@ -194,9 +194,15 @@ These choices intentionally favor a simple timely-notification service over dela
 
 ## Notification taps
 
-ntfy notification payloads currently omit the `click` field. Tapping a notification therefore does not deliberately open the Zulip web UI in a browser. Browser URLs were more disruptive than useful on mobile, so click actions stay disabled until a native/app deep-link strategy is available.
+Normal unread-message notifications include a JSON `click` URL built from the
+configured HTTPS Zulip origin and the existing narrow-URL encoder. The link
+identifies the channel/topic or DM participants and the specific message.
+Custom Zulip can use this contract for in-app navigation; a standard ntfy
+client may open the Zulip web UI in a browser.
 
-The existing Zulip narrow-URL encoder is retained as groundwork for that future integration, but its output is not attached to normal or demo ntfy notifications.
+If the origin or message addressing is invalid or incomplete, the notification
+is still sent without `click`. Enrollment test and demo pushes remain without
+`click`. Notification eligibility, priority, and unread rechecks are unchanged.
 
 ## Demo without Zulip
 

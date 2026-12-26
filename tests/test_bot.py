@@ -98,6 +98,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         topic = ntfy.calls[0]["topic"]
         self.assertTrue(topic.startswith("zulip_"))
         self.assertEqual(ntfy.calls[0]["source"], "enrollment")
+        self.assertNotIn("click", ntfy.calls[0])
         self.assertEqual(ntfy.calls[0]["priority"], 3)
         self.assertEqual(ntfy.calls[0]["message_id"], 1001)
         self.assertEqual(ntfy.calls[0]["user_id"], 42)

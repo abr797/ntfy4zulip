@@ -79,17 +79,16 @@ class NtfyClient:
                             priority,
                         )
                         return True
-                    body = await response.text()
+                    # An error response may echo the private payload, including click.
                     logger.error(
                         "ntfy publish failed status=%s source=%s message=%s "
-                        "user=%s topic_fp=%s priority=%s body=%r",
+                        "user=%s topic_fp=%s priority=%s",
                         response.status,
                         source,
                         message_id,
                         user_id,
                         topic_fp,
                         priority,
-                        body[:500],
                     )
             except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
                 logger.error(
